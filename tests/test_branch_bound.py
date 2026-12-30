@@ -1,7 +1,14 @@
-"""Unit tests for the Branch and Bound solver."""
+"""Unit and integration tests for the Branch and Bound solver."""
 
 import unittest
 from unittest.mock import patch
+from collections import deque
+
+from puzzle import (
+    goal_state,
+    get_neighbors,
+    manhattan_distance
+)
 
 from solvers.branch_bound import (
     calculate_lower_bound,
@@ -10,58 +17,93 @@ from solvers.branch_bound import (
 )
 
 
+def bfs_reference(start_state):
+    """Find the shortest solution cost for small test puzzles."""
+
+    goal = goal_state()
+    queue = deque([(start_state, 0)])
+    visited = {start_state}
+
+    while queue:
+        state, depth = queue.popleft()
+
+        if state == goal:
+            return depth
+
+        for neighbor, tile in get_neighbors(state):
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append((neighbor, depth + 1))
+
+    return None
+
+
 class TestBranchBound(unittest.TestCase):
 
     def setUp(self):
-        self.goal = tuple(range(1, 16)) + (0,)
 
-        self.board = (
+        self.goal = goal_state()
+
+        self.one_move = (
+            1, 2, 3, 4,
+            5, 6, 7, 8,
+            9, 10, 11, 12,
+            13, 14, 0, 15
+        )
+
+        self.two_moves = (
             1, 2, 3, 4,
             5, 6, 7, 8,
             9, 10, 11, 12,
             13, 0, 14, 15
         )
 
+        self.scrambled = (
+            1, 2, 3, 4,
+            5, 6, 8, 11,
+            9, 10, 7, 12,
+            13, 14, 15, 0
+        )
+
+        self.unsolvable = (
+            1, 2, 3, 4,
+            5, 6, 7, 8,
+            9, 10, 11, 12,
+            13, 15, 14, 0
+        )
+
+    # Test 1: Mock lower-bound calculation
     @patch("solvers.branch_bound.manhattan_distance")
-    def test_lower_bound(self, mock_distance):
+    def test_mock_lower_bound(self, mock_distance):
+
         mock_distance.return_value = 2
 
-        result = calculate_lower_bound(self.board, 3)
+        result = calculate_lower_bound(self.two_moves, 3)
 
         self.assertEqual(result, 5)
 
-    @patch("solvers.branch_bound.validate_board")
-    def test_invalid_board(self, mock_validate):
-        mock_validate.return_value = False
+    # Test 2: Actual lower-bound calculation
+    def test_lower_bound(self):
 
-        result = solve_branch_and_bound((1, 2, 3))
+        result = calculate_lower_bound(self.two_moves, 3)
 
-        self.assertFalse(result["solved"])
-        self.assertFalse(result["optimal"])
-        self.assertIsNone(result["solution_cost"])
+        self.assertEqual(result, 5)
 
-    @patch("solvers.branch_bound.is_solvable")
-    @patch("solvers.branch_bound.validate_board")
-    def test_unsolvable_board(self, mock_validate, mock_solvable):
-        mock_validate.return_value = True
-        mock_solvable.return_value = False
+    # Test 3: Neighbour ordering
+    def test_neighbor_ordering(self):
 
-        unsolvable = tuple(range(1, 14)) + (15, 14, 0)
+        neighbors = get_ordered_neighbors(self.two_moves, 0)
 
-        result = solve_branch_and_bound(unsolvable)
+        distances = [
+            manhattan_distance(state)
+            for state, tile in neighbors
+        ]
 
-        self.assertFalse(result["solved"])
-        self.assertFalse(result["optimal"])
-        self.assertIsNone(result["solution_cost"])
+        self.assertEqual(distances, [1, 3, 3])
+        self.assertEqual(neighbors[0][1], 14)
 
-    @patch("solvers.branch_bound.goal_state")
-    @patch("solvers.branch_bound.is_solvable")
-    @patch("solvers.branch_bound.validate_board")
-    def test_already_solved(self, mock_validate, mock_solvable,
-                            mock_goal):
-        mock_validate.return_value = True
-        mock_solvable.return_value = True
-        mock_goal.return_value = self.goal
+    # Test 4: Already solved puzzle
+    def test_already_solved(self):
 
         result = solve_branch_and_bound(self.goal)
 
@@ -70,74 +112,178 @@ class TestBranchBound(unittest.TestCase):
         self.assertEqual(result["solution_cost"], 0)
         self.assertEqual(result["path"], [self.goal])
         self.assertEqual(result["moves"], [])
-    @patch("solvers.branch_bound.get_neighbors")
-    @patch("solvers.branch_bound.manhattan_distance")
-    def test_neighbor_ordering(self, mock_distance,
-                               mock_neighbors):
 
-        state1 = (
-            1, 2, 3, 4,
-            5, 6, 7, 8,
-            9, 0, 11, 12,
-            13, 10, 14, 15
-        )
+    # Test 5: One-move puzzle
+    def test_one_move(self):
 
-        state2 = (
-            1, 2, 3, 4,
-            5, 6, 7, 8,
-            9, 10, 11, 12,
-            0, 13, 14, 15
-        )
+        result = solve_branch_and_bound(self.one_move)
 
-        state3 = (
-            1, 2, 3, 4,
-            5, 6, 7, 8,
-            9, 10, 11, 12,
-            13, 14, 0, 15
-        )
+        self.assertTrue(result["solved"])
+        self.assertTrue(result["optimal"])
+        self.assertEqual(result["solution_cost"], 1)
+        self.assertEqual(result["moves"], [15])
 
-        mock_neighbors.return_value = [
-            (state1, 10),
-            (state2, 13),
-            (state3, 14)
-        ]
+    # Test 6: Two-move puzzle
+    def test_two_moves(self):
 
-        distances = {
-            state1: 3,
-            state2: 3,
-            state3: 1
-        }
+        result = solve_branch_and_bound(self.two_moves)
 
-        mock_distance.side_effect = lambda state: distances[state]
+        self.assertTrue(result["solved"])
+        self.assertTrue(result["optimal"])
+        self.assertEqual(result["solution_cost"], 2)
+        self.assertEqual(result["moves"], [14, 15])
 
-        result = get_ordered_neighbors(self.board, 0)
+    # Test 7: Invalid puzzle
+    def test_invalid_board(self):
 
-        self.assertEqual(result, [
-            (state3, 14),
-            (state1, 10),
-            (state2, 13)
-        ])
-
-    @patch("solvers.branch_bound.manhattan_distance")
-    @patch("solvers.branch_bound.goal_state")
-    @patch("solvers.branch_bound.is_solvable")
-    @patch("solvers.branch_bound.validate_board")
-    def test_search_initialization(self, mock_validate,
-                                   mock_solvable, mock_goal,
-                                   mock_distance):
-
-        mock_validate.return_value = True
-        mock_solvable.return_value = True
-        mock_goal.return_value = self.goal
-        mock_distance.return_value = 2
-
-        result = solve_branch_and_bound(self.board)
+        result = solve_branch_and_bound((1, 2, 3))
 
         self.assertFalse(result["solved"])
         self.assertFalse(result["optimal"])
-        self.assertEqual(result["nodes_generated"], 1)
         self.assertIsNone(result["solution_cost"])
-        mock_distance.assert_called_once_with(self.board)
+
+    # Test 8: Unsolvable puzzle
+    def test_unsolvable_board(self):
+
+        result = solve_branch_and_bound(self.unsolvable)
+
+        self.assertFalse(result["solved"])
+        self.assertFalse(result["optimal"])
+        self.assertIsNone(result["solution_cost"])
+
+    # Test 9: Scrambled puzzle
+    def test_scrambled_board(self):
+
+        result = solve_branch_and_bound(self.scrambled)
+
+        self.assertTrue(result["solved"])
+        self.assertTrue(result["optimal"])
+        self.assertEqual(result["solution_cost"], 6)
+
+    # Test 10: Node-limit handling
+    def test_node_limit(self):
+
+        result = solve_branch_and_bound(
+            self.two_moves,
+            max_nodes=1
+        )
+
+        self.assertFalse(result["solved"])
+        self.assertFalse(result["optimal"])
+        self.assertIsNone(result["solution_cost"])
+        self.assertEqual(result["nodes_generated"], 1)
+        self.assertIn("Node limit", result["message"])
+
+    # Test 11: Invalid node limits
+    def test_invalid_node_limit(self):
+
+        for limit in [0, -1, 2.5, True, None]:
+
+            with self.subTest(limit=limit):
+
+                result = solve_branch_and_bound(
+                    self.two_moves,
+                    max_nodes=limit
+                )
+
+                self.assertFalse(result["solved"])
+                self.assertFalse(result["optimal"])
+                self.assertIsNone(result["solution_cost"])
+
+    # Test 12: Pruning verification
+    def test_pruning(self):
+
+        result = solve_branch_and_bound(self.scrambled)
+
+        self.assertTrue(result["solved"])
+        self.assertGreater(result["nodes_pruned"], 0)
+
+    # Test 13: BFS optimality verification
+    def test_bfs_optimality(self):
+
+        boards = [
+            self.goal,
+            self.one_move,
+            self.two_moves,
+            self.scrambled
+        ]
+
+        for board in boards:
+
+            with self.subTest(board=board):
+
+                bfs_cost = bfs_reference(board)
+
+                result = solve_branch_and_bound(board)
+
+                self.assertTrue(result["solved"])
+                self.assertTrue(result["optimal"])
+
+                self.assertEqual(
+                    result["solution_cost"],
+                    bfs_cost
+                )
+
+    # Test 14: Solution path validity
+    def test_solution_path(self):
+
+        result = solve_branch_and_bound(self.scrambled)
+
+        self.assertTrue(result["solved"])
+
+        path = result["path"]
+        moves = result["moves"]
+
+        self.assertEqual(path[0], self.scrambled)
+        self.assertEqual(path[-1], self.goal)
+
+        self.assertEqual(len(path), len(moves) + 1)
+
+        self.assertEqual(
+            result["solution_cost"],
+            len(moves)
+        )
+
+        for i in range(len(moves)):
+
+            neighbors = get_neighbors(path[i])
+
+            self.assertIn(
+                (path[i + 1], moves[i]),
+                neighbors
+            )
+
+    # Test 15: Performance statistics
+    def test_statistics(self):
+
+        result = solve_branch_and_bound(self.scrambled)
+
+        self.assertGreater(result["nodes_generated"], 0)
+        self.assertGreater(result["nodes_expanded"], 0)
+        self.assertGreaterEqual(result["nodes_pruned"], 0)
+        self.assertGreaterEqual(result["backtracks"], 0)
+        self.assertGreaterEqual(result["execution_time"], 0)
+
+    # Test 16: Required result dictionary fields
+    def test_result_structure(self):
+
+        result = solve_branch_and_bound(self.two_moves)
+
+        expected_keys = {
+            "solved",
+            "path",
+            "moves",
+            "solution_cost",
+            "nodes_generated",
+            "nodes_expanded",
+            "nodes_pruned",
+            "backtracks",
+            "execution_time",
+            "optimal",
+            "message"
+        }
+
+        self.assertEqual(set(result.keys()), expected_keys)
 
 
 if __name__ == "__main__":
