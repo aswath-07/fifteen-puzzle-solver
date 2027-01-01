@@ -712,3 +712,72 @@ completes successfully.
 
 The implementation also provides explicit interruption
 handling to avoid unsupported optimality claims.
+
+## 16. Common Visualisation Event Interface
+
+The Branch and Bound solver supports the common event
+dictionary structure shared with the Backtracking solver.
+
+### 16.1 Updated Solver Interface
+
+```python
+solve_branch_and_bound(
+    start_state,
+    max_nodes=500000,
+    on_event=None
+)
+```
+
+The optional on_event callback receives search events
+during algorithm execution.
+
+### 16.2 Common Event Structure
+
+| Field | Description |
+|---|---|
+| type | Type of search event |
+| state | Current puzzle configuration |
+| depth | Current search depth |
+| g | Number of moves performed |
+| h | Manhattan distance |
+| f | Lower bound calculated using g + h |
+| reason | Reason associated with the event |
+| solution_cost | Solution cost when applicable |
+| stats | Current search statistics |
+
+### 16.3 Supported Events
+
+- explore
+- goal
+- backtrack
+- prune
+- bound
+- best_update
+- limit
+
+### 16.4 Integration Example
+
+```python
+from solvers.branch_bound import solve_branch_and_bound
+
+events = []
+
+result = solve_branch_and_bound(
+    board,
+    on_event=events.append
+)
+
+for event in events:
+    print(event["type"], event["state"])
+```
+
+### 16.5 Compatibility
+
+Both Backtracking and Branch and Bound provide the
+same event dictionary fields.
+
+Branch and Bound additionally calculates Manhattan
+distance and lower-bound values.
+
+The previous solve_with_trace() interface remains
+available for backward compatibility.

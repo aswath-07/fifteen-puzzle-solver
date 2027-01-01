@@ -425,6 +425,108 @@ class TestBranchBound(unittest.TestCase):
                     normal[key],
                     traced[key]
                 )
+                
+         # Test 23: Common event dictionary structure
+    def test_common_event_structure(self):
+
+        events = []
+
+        solve_branch_and_bound(
+            self.scrambled,
+            on_event=events.append
+        )
+
+        required_keys = {
+            "type", "state", "depth", "g",
+            "h", "f", "reason",
+            "solution_cost", "stats"
+        }
+
+        self.assertGreater(len(events), 0)
+
+        for event in events:
+            self.assertEqual(set(event), required_keys)
+
+    # Test 24: Common event cost calculation
+    def test_common_event_cost(self):
+
+        events = []
+
+        solve_branch_and_bound(
+            self.scrambled,
+            on_event=events.append
+        )
+
+        self.assertGreater(len(events), 0)
+
+        for event in events:
+
+            self.assertEqual(event["g"], event["depth"])
+
+            self.assertEqual(
+                event["h"],
+                manhattan_distance(event["state"])
+            )
+
+            self.assertEqual(
+                event["f"],
+                event["g"] + event["h"]
+            )
+
+    # Test 25: Common callback event types
+    def test_common_event_types(self):
+
+        events = []
+
+        result = solve_branch_and_bound(
+            self.scrambled,
+            on_event=events.append
+        )
+
+        event_types = {e["type"] for e in events}
+
+        self.assertTrue(result["solved"])
+        self.assertIn("explore", event_types)
+        self.assertIn("goal", event_types)
+        self.assertIn("backtrack", event_types)
+        self.assertIn("prune", event_types)
+        self.assertIn("best_update", event_types)
+
+    # Test 26: Event statistics
+    def test_common_event_statistics(self):
+
+        events = []
+
+        solve_branch_and_bound(
+            self.scrambled,
+            on_event=events.append
+        )
+
+        expected_stats = {
+            "nodes_generated",
+            "nodes_expanded",
+            "nodes_pruned",
+            "backtracks"
+        }
+
+        self.assertGreater(len(events), 0)
+
+        for event in events:
+
+            self.assertEqual(
+                set(event["stats"]),
+                expected_stats
+            )
+
+    # Test 27: Invalid callback
+    def test_invalid_callback(self):
+
+        with self.assertRaises(TypeError):
+
+            solve_branch_and_bound(
+                self.scrambled,
+                on_event=123
+            )
 
 
 if __name__ == "__main__":
