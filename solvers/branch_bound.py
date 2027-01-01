@@ -15,7 +15,6 @@ def calculate_lower_bound(state, g):
     """Calculate the lower bound using Manhattan distance."""
 
     h = manhattan_distance(state)
-
     return g + h
 
 
@@ -24,16 +23,29 @@ def get_ordered_neighbors(state, g):
 
     neighbors = get_neighbors(state)
 
-    ordered_neighbors = sorted(
+    return sorted(
         neighbors,
         key=lambda item: calculate_lower_bound(item[0], g + 1)
     )
 
-    return ordered_neighbors
-
 
 def solve_branch_and_bound(start_state, max_nodes=500000):
-    """Solve the Fifteen Puzzle using Depth-First Branch and Bound."""
+    """Solve the puzzle using the standard team interface."""
+
+    return _solve(start_state, max_nodes, None)
+
+
+def solve_with_trace(start_state, on_event, max_nodes=500000):
+    """Solve the puzzle while sending visualisation events."""
+
+    if not callable(on_event):
+        raise TypeError("on_event must be a callable function.")
+
+    return _solve(start_state, max_nodes, on_event)
+
+
+def _solve(start_state, max_nodes, on_event):
+    """Internal Depth-First Branch and Bound implementation."""
 
     start_time = perf_counter()
 
@@ -51,6 +63,30 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
         "message": ""
     }
 
+    best_cost = float("inf")
+    best_path = []
+    best_moves = []
+
+    # Send information to the visualisation module
+    def emit(event, state, g, bound, **details):
+
+        if on_event is not None:
+
+            data = {
+                "event": event,
+                "state": state,
+                "g": g,
+                "h": bound - g,
+                "f": bound,
+                "best_cost": (
+                    None if best_cost == float("inf")
+                    else best_cost
+                )
+            }
+
+            data.update(details)
+            on_event(data)
+
     # Validate the input board
     if not validate_board(start_state):
         result["message"] = "Invalid puzzle board."
@@ -67,29 +103,13 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
         result["execution_time"] = perf_counter() - start_time
         return result
 
-    # Check whether the puzzle is solvable
+    # Check puzzle solvability
     if not is_solvable(start_state):
         result["message"] = "Puzzle is unsolvable."
         result["execution_time"] = perf_counter() - start_time
         return result
 
     goal = goal_state()
-
-    # Check whether the puzzle is already solved
-    if start_state == goal:
-        result["solved"] = True
-        result["path"] = [start_state]
-        result["solution_cost"] = 0
-        result["nodes_generated"] = 1
-        result["optimal"] = True
-        result["message"] = "Puzzle is already solved."
-        result["execution_time"] = perf_counter() - start_time
-        return result
-
-    # Initialise the best solution
-    best_cost = float("inf")
-    best_path = []
-    best_moves = []
 
     # Maintain the current search path
     current_path = [start_state]
@@ -102,8 +122,9 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
     # Count the initial state
     result["nodes_generated"] = 1
 
-    # Calculate the initial lower bound
     initial_bound = calculate_lower_bound(start_state, 0)
+
+    emit("bound", start_state, 0, initial_bound)
 
     limit_reached = False
     recursion_limit_reached = False
@@ -114,74 +135,168 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
         nonlocal best_cost, best_path, best_moves
         nonlocal limit_reached
 
-        # Stop if the node limit has been reached
         if limit_reached:
             return
 
         # Prune non-improving branches
         if bound >= best_cost:
+
             result["nodes_pruned"] += 1
+
+            emit(
+                "prune",
+                state,
+                g,
+                bound,
+                reason="Lower bound cannot improve best cost"
+            )
+
             return
 
         # Check whether the goal has been reached
         if state == goal:
+
+            emit("goal", state, g, bound)
+
+            previous_best = best_cost
+
             best_cost = g
             best_path = current_path.copy()
             best_moves = current_moves.copy()
+
+            emit(
+                "best_update",
+                state,
+                g,
+                bound,
+                previous_cost=(
+                    None if previous_best == float("inf")
+                    else previous_best
+                )
+            )
+
             return
 
-        # Check the node limit before expansion
+        # Check the node limit
         if result["nodes_generated"] >= max_nodes:
+
             limit_reached = True
+
+            emit(
+                "limit",
+                state,
+                g,
+                bound,
+                reason="Node limit reached"
+            )
+
             return
 
         # Expand the current state
         result["nodes_expanded"] += 1
 
-        # Explore promising neighbours first
-        neighbors = get_ordered_neighbors(state, g)
+        emit("expand", state, g, bound)
 
-        for next_state, moved_tile in neighbors:
+        # Calculate neighbour bounds once
+        neighbors = []
+
+        for next_state, moved_tile in get_neighbors(state):
+
+            new_g = g + 1
+            new_bound = calculate_lower_bound(next_state, new_g)
+
+            neighbors.append(
+                (next_state, moved_tile, new_bound)
+            )
+
+            emit(
+                "bound",
+                next_state,
+                new_g,
+                new_bound,
+                moved_tile=moved_tile
+            )
+
+        # Explore promising neighbours first
+        neighbors.sort(key=lambda item: item[2])
+
+        for next_state, moved_tile, new_bound in neighbors:
 
             if limit_reached:
                 return
 
-            # Stop if optimality is already established
+            # The initial lower bound has been achieved
             if best_cost == initial_bound:
                 return
 
             # Enforce the node limit
             if result["nodes_generated"] >= max_nodes:
+
                 limit_reached = True
+
+                emit(
+                    "limit",
+                    state,
+                    g,
+                    bound,
+                    reason="Node limit reached"
+                )
+
                 return
 
             result["nodes_generated"] += 1
 
-            # Prevent cycles
-            if next_state in visited:
-                result["nodes_pruned"] += 1
-                continue
-
-            # Calculate the cost of the next state
             new_g = g + 1
 
-            # Avoid repeated states with higher or equal cost
+            # Prevent cycles
+            if next_state in visited:
+
+                result["nodes_pruned"] += 1
+
+                emit(
+                    "prune",
+                    next_state,
+                    new_g,
+                    new_bound,
+                    moved_tile=moved_tile,
+                    reason="Cycle detected"
+                )
+
+                continue
+
+            # Avoid repeated expensive states
             if new_g >= best_known_cost.get(
                 next_state, float("inf")
             ):
-                result["nodes_pruned"] += 1
-                continue
 
-            # Calculate the lower bound
-            new_bound = calculate_lower_bound(next_state, new_g)
+                result["nodes_pruned"] += 1
+
+                emit(
+                    "prune",
+                    next_state,
+                    new_g,
+                    new_bound,
+                    moved_tile=moved_tile,
+                    reason="Cheaper or equal path already exists"
+                )
+
+                continue
 
             # Store the cheapest known arrival cost
             best_known_cost[next_state] = new_g
 
-            # Add the next state to the current path
+            # Add state to the current path
             visited.add(next_state)
             current_path.append(next_state)
             current_moves.append(moved_tile)
+
+            emit(
+                "move",
+                next_state,
+                new_g,
+                new_bound,
+                moved_tile=moved_tile
+            )
 
             # Recursive DFS call
             dfs(next_state, new_g, new_bound)
@@ -193,7 +308,14 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
 
             result["backtracks"] += 1
 
-            # Stop if the solution matches the initial lower bound
+            emit(
+                "backtrack",
+                state,
+                g,
+                bound,
+                moved_tile=moved_tile
+            )
+
             if best_cost == initial_bound:
                 return
 
@@ -206,6 +328,7 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
 
     # Store the best solution found
     if best_path:
+
         result["solved"] = True
         result["path"] = best_path
         result["moves"] = best_moves
@@ -213,22 +336,30 @@ def solve_branch_and_bound(start_state, max_nodes=500000):
 
     # Handle interrupted searches
     if recursion_limit_reached:
+
         result["optimal"] = False
         result["message"] = (
             "Recursion limit reached. Optimality not proven."
         )
 
     elif limit_reached:
+
         result["optimal"] = False
         result["message"] = (
             "Node limit reached. Optimality not proven."
         )
 
     elif best_path:
+
         result["optimal"] = True
-        result["message"] = "Optimal solution found."
+
+        if start_state == goal:
+            result["message"] = "Puzzle is already solved."
+        else:
+            result["message"] = "Optimal solution found."
 
     else:
+
         result["message"] = "No solution found."
 
     # Calculate execution time

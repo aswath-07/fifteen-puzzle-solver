@@ -13,7 +13,8 @@ from puzzle import (
 from solvers.branch_bound import (
     calculate_lower_bound,
     get_ordered_neighbors,
-    solve_branch_and_bound
+    solve_branch_and_bound,
+    solve_with_trace
 )
 
 
@@ -284,6 +285,146 @@ class TestBranchBound(unittest.TestCase):
         }
 
         self.assertEqual(set(result.keys()), expected_keys)
+
+    # Test 17: Visualisation event generation
+    def test_trace_generation(self):
+
+        events = []
+
+        result = solve_with_trace(
+            self.scrambled, events.append
+        )
+
+        self.assertTrue(result["solved"])
+        self.assertGreater(len(events), 0)
+
+        event_types = {e["event"] for e in events}
+
+        self.assertIn("bound", event_types)
+        self.assertIn("expand", event_types)
+        self.assertIn("move", event_types)
+        self.assertIn("backtrack", event_types)
+
+    # Test 18: Lower-bound event correctness
+    def test_trace_bound_calculation(self):
+
+        events = []
+
+        solve_with_trace(self.scrambled, events.append)
+
+        self.assertGreater(len(events), 0)
+
+        for event in events:
+
+            self.assertEqual(
+                event["f"],
+                event["g"] + event["h"]
+            )
+
+            self.assertEqual(
+                event["h"],
+                manhattan_distance(event["state"])
+            )
+
+    # Test 19: Goal and best-cost update events
+    def test_trace_goal(self):
+
+        events = []
+
+        result = solve_with_trace(
+            self.scrambled, events.append
+        )
+
+        goals = [
+            e for e in events
+            if e["event"] == "goal"
+        ]
+
+        updates = [
+            e for e in events
+            if e["event"] == "best_update"
+        ]
+
+        self.assertGreater(len(goals), 0)
+        self.assertGreater(len(updates), 0)
+
+        self.assertEqual(goals[-1]["state"], self.goal)
+
+        self.assertEqual(
+            updates[-1]["best_cost"],
+            result["solution_cost"]
+        )
+
+    # Test 20: Pruning event verification
+    def test_trace_pruning(self):
+
+        events = []
+
+        result = solve_with_trace(
+            self.scrambled, events.append
+        )
+
+        pruned = [
+            e for e in events
+            if e["event"] == "prune"
+        ]
+
+        self.assertGreater(len(pruned), 0)
+
+        self.assertEqual(
+            len(pruned),
+            result["nodes_pruned"]
+        )
+
+        for event in pruned:
+
+            self.assertIn("reason", event)
+            self.assertTrue(event["reason"])
+
+            if event["reason"] == (
+                "Lower bound cannot improve best cost"
+            ):
+                self.assertGreaterEqual(
+                    event["f"],
+                    event["best_cost"]
+                )
+
+    # Test 21: Node-limit event
+    def test_trace_node_limit(self):
+
+        events = []
+
+        result = solve_with_trace(
+            self.two_moves,
+            events.append,
+            max_nodes=1
+        )
+
+        self.assertFalse(result["solved"])
+        self.assertFalse(result["optimal"])
+
+        event_types = [e["event"] for e in events]
+
+        self.assertIn("limit", event_types)
+
+    # Test 22: Normal and traced solver consistency
+    def test_trace_consistency(self):
+
+        events = []
+
+        normal = solve_branch_and_bound(self.scrambled)
+
+        traced = solve_with_trace(
+            self.scrambled, events.append
+        )
+
+        for key in normal:
+
+            if key != "execution_time":
+                self.assertEqual(
+                    normal[key],
+                    traced[key]
+                )
 
 
 if __name__ == "__main__":
