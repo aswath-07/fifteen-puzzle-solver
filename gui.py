@@ -3,6 +3,7 @@ from tkinter import simpledialog, messagebox, ttk
 import puzzle
 from main import generate_puzzle, run_solver
 from benchmark import compare_algorithms
+from search_visualizer import show_search_visualization
 def display_board(board_frame, board):
     for widget in board_frame.winfo_children():
         widget.destroy()
@@ -1030,6 +1031,34 @@ def main():
     )
 
     compare_button.pack(pady=15)
+    def visualize_search():
+        pause_solution()
+
+        algorithm_name = selected_algorithm.get()
+
+        if algorithm_name == "Backtracking":
+            algorithm = "backtracking"
+        else:
+            algorithm = "branch_bound"
+
+        show_search_visualization(
+            root,
+            board,
+            algorithm
+        )
+    visualize_button = tk.Button(
+        right_frame,
+        text="Visualize Search Process",
+        font=("Arial", 14, "bold"),
+        bg="#7c3aed",
+        fg="white",
+        padx=20,
+        pady=10,
+        cursor="hand2",
+        command=visualize_search
+    )
+
+    visualize_button.pack(pady=10)
     root.mainloop()
 
 
