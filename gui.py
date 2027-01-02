@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import simpledialog, messagebox, ttk
 import puzzle
 from main import generate_puzzle, run_solver
+from benchmark import compare_algorithms
 def display_board(board_frame, board):
     for widget in board_frame.winfo_children():
         widget.destroy()
@@ -577,6 +578,458 @@ def main():
     def clear_performance():
         for item in performance_table.get_children():
             performance_table.delete(item)
+    def show_comparison():
+        pause_solution()
+
+        results = compare_algorithms(board)
+
+        bt = results["backtracking"]
+        bb = results["branch_bound"]
+
+        comparison_window = tk.Toplevel(root)
+
+        comparison_window.title("Algorithm Comparison")
+        comparison_window.geometry("1000x800")
+        comparison_window.state("zoomed")
+        comparison_window.configure(bg="#f0f4f8")
+
+        comparison_heading = tk.Label(
+            comparison_window,
+            text="Algorithm Performance Comparison",
+            font=("Arial", 20, "bold"),
+            bg="#f0f4f8",
+            fg="#1e3a5f"
+        )
+
+        comparison_heading.pack(pady=15)
+        comparison_table = ttk.Treeview(
+            comparison_window,
+            columns=("metric", "backtracking", "branch_bound"),
+            show="headings",
+            height=10
+        )
+
+        comparison_table.heading(
+            "metric",
+            text="Metric"
+        )
+
+        comparison_table.heading(
+            "backtracking",
+            text="Backtracking"
+        )
+
+        comparison_table.heading(
+            "branch_bound",
+            text="Branch and Bound"
+        )
+
+        comparison_table.column(
+            "metric",
+            width=250,
+            anchor="w"
+        )
+
+        comparison_table.column(
+            "backtracking",
+            width=250,
+            anchor="center"
+        )
+
+        comparison_table.column(
+            "branch_bound",
+            width=250,
+            anchor="center"
+        )
+
+        comparison_table.pack(
+            fill="x",
+            padx=20,
+            pady=10
+        )
+        metrics = [
+            ("Solved", "solved"),
+            ("Solution cost", "solution_cost"),
+            ("Nodes generated", "nodes_generated"),
+            ("Nodes expanded", "nodes_expanded"),
+            ("Nodes pruned", "nodes_pruned"),
+            ("Backtracks", "backtracks"),
+            ("Optimality certified", "optimal"),
+            ("Status", "message")
+        ]
+
+        for label, key in metrics:
+            comparison_table.insert(
+                "",
+                "end",
+                values=(label, bt[key], bb[key])
+            )
+
+        comparison_table.insert(
+            "",
+            "end",
+            values=(
+                "Execution time (seconds)",
+                f"{bt['execution_time']:.6f}",
+                f"{bb['execution_time']:.6f}"
+            )
+        )
+
+        comparison_table.insert(
+            "",
+            "end",
+            values=(
+                "Execution time (ms)",
+                f"{bt['execution_time'] * 1000:.4f}",
+                f"{bb['execution_time'] * 1000:.4f}"
+            )
+        )
+        charts_frame = tk.Frame(
+            comparison_window,
+            bg="#f0f4f8"
+        )
+
+        charts_frame.pack(fill="x", padx=10, pady=5)
+
+        time_frame = tk.Frame(
+            charts_frame,
+            bg="#f0f4f8"
+        )
+
+        time_frame.pack(
+            side="left",
+            fill="both",
+            expand=True
+        )
+
+        nodes_frame = tk.Frame(
+            charts_frame,
+            bg="#f0f4f8"
+        )
+
+        nodes_frame.pack(
+            side="right",
+            fill="both",
+            expand=True
+        )
+        chart_heading = tk.Label(
+            time_frame,
+            text="Execution Time Comparison",
+            font=("Arial", 16, "bold"),
+            bg="#f0f4f8",
+            fg="#1e3a5f"
+        )
+        chart_heading.pack(pady=5)
+        time_canvas = tk.Canvas(
+            time_frame,
+            width=650,
+            height=250,
+            bg="white",
+            highlightthickness=1,
+            highlightbackground="#cbd5e1"
+        )
+
+        time_canvas.pack(pady=5)
+        bt_time = bt["execution_time"] * 1000
+        bb_time = bb["execution_time"] * 1000
+
+        max_time = max(bt_time, bb_time, 0.000001)
+
+        chart_height = 150
+        baseline = 200
+
+        bt_height = (bt_time / max_time) * chart_height
+        bb_height = (bb_time / max_time) * chart_height
+        time_canvas.create_line(
+            70, 30, 70, baseline,
+            width=2
+        )
+
+        time_canvas.create_line(
+            70, baseline, 600, baseline,
+            width=2
+        )
+
+        time_canvas.create_text(
+            20, 110,
+            text="Time (ms)",
+            angle=90,
+            font=("Arial", 10, "bold")
+        )
+
+        for i in range(6):
+            y = baseline - (i / 5) * chart_height
+            value = (i / 5) * max_time
+
+            time_canvas.create_line(
+                70, y, 600, y,
+                fill="#e2e8f0"
+            )
+
+            time_canvas.create_text(
+                62, y,
+                text=f"{value:.4f}",
+                anchor="e",
+                font=("Arial", 8)
+            )
+        time_canvas.create_rectangle(
+            150,
+            baseline - bt_height,
+            270,
+            baseline,
+            fill="#2563eb",
+            outline=""
+        )
+
+        time_canvas.create_text(
+            210,
+            baseline - bt_height - 12,
+            text=f"{bt_time:.4f} ms",
+            font=("Arial", 11, "bold")
+        )
+
+        time_canvas.create_text(
+            210,
+            baseline + 20,
+            text="Backtracking",
+            font=("Arial", 11, "bold")
+        )
+        time_canvas.create_rectangle(
+            380,
+            baseline - bb_height,
+            500,
+            baseline,
+            fill="#16a34a",
+            outline=""
+        )
+
+        time_canvas.create_text(
+            440,
+            baseline - bb_height - 12,
+            text=f"{bb_time:.4f} ms",
+            font=("Arial", 11, "bold")
+        )
+
+        time_canvas.create_text(
+            440,
+            baseline + 20,
+            text="Branch and Bound",
+            font=("Arial", 11, "bold")
+        )
+        nodes_heading = tk.Label(
+            nodes_frame,
+            text="Search Nodes Comparison",
+            font=("Arial", 16, "bold"),
+            bg="#f0f4f8",
+            fg="#1e3a5f"
+        )
+
+        nodes_heading.pack(pady=5)
+
+        nodes_canvas = tk.Canvas(
+            nodes_frame,
+            width=500,
+            height=250,
+            bg="white",
+            highlightthickness=1,
+            highlightbackground="#cbd5e1"
+        )
+
+        nodes_canvas.pack(pady=5)
+        bt_generated = bt["nodes_generated"]
+        bb_generated = bb["nodes_generated"]
+
+        bt_expanded = bt["nodes_expanded"]
+        bb_expanded = bb["nodes_expanded"]
+
+        max_nodes = max(
+            bt_generated,
+            bb_generated,
+            bt_expanded,
+            bb_expanded,
+            1
+        )
+
+        nodes_baseline = 190
+        nodes_chart_height = 140
+        nodes_canvas.create_line(
+            60, 30, 60, nodes_baseline,
+            width=2
+        )
+
+        nodes_canvas.create_line(
+            60, nodes_baseline, 470, nodes_baseline,
+            width=2
+        )
+
+        for i in range(6):
+            y = nodes_baseline - (i / 5) * nodes_chart_height
+            value = (i / 5) * max_nodes
+
+            nodes_canvas.create_line(
+                60, y, 470, y,
+                fill="#e2e8f0"
+            )
+
+            nodes_canvas.create_text(
+                50, y,
+                text=f"{value:.1f}",
+                anchor="e",
+                font=("Arial", 9)
+            )
+        bars = [
+            (110, bt_generated, "#2563eb"),
+            (170, bb_generated, "#16a34a"),
+            (310, bt_expanded, "#2563eb"),
+            (370, bb_expanded, "#16a34a")
+        ]
+
+        for x, value, color in bars:
+            bar_height = (
+                value / max_nodes
+            ) * nodes_chart_height
+
+            nodes_canvas.create_rectangle(
+                x,
+                nodes_baseline - bar_height,
+                x + 45,
+                nodes_baseline,
+                fill=color,
+                outline=""
+            )
+
+            nodes_canvas.create_text(
+                x + 22,
+                nodes_baseline - bar_height - 12,
+                text=str(value),
+                font=("Arial", 10, "bold")
+            )
+        nodes_canvas.create_text(
+            162, 210,
+            text="Nodes Generated",
+            font=("Arial", 10, "bold")
+        )
+
+        nodes_canvas.create_text(
+            362, 210,
+            text="Nodes Expanded",
+            font=("Arial", 10, "bold")
+        )
+
+        nodes_canvas.create_rectangle(
+            90, 230, 105, 242,
+            fill="#2563eb",
+            outline=""
+        )
+
+        nodes_canvas.create_text(
+            112, 236,
+            text="Backtracking",
+            anchor="w",
+            font=("Arial", 10)
+        )
+
+        nodes_canvas.create_rectangle(
+            270, 230, 285, 242,
+            fill="#16a34a",
+            outline=""
+        )
+
+        nodes_canvas.create_text(
+            292, 236,
+            text="Branch and Bound",
+            anchor="w",
+            font=("Arial", 10)
+        )
+        if bt["execution_time"] < bb["execution_time"]:
+            faster = "Backtracking"
+        elif bb["execution_time"] < bt["execution_time"]:
+            faster = "Branch and Bound"
+        else:
+            faster = "Both equal"
+
+        if bt["nodes_generated"] < bb["nodes_generated"]:
+            fewer_nodes = "Backtracking"
+        elif bb["nodes_generated"] < bt["nodes_generated"]:
+            fewer_nodes = "Branch and Bound"
+        else:
+            fewer_nodes = "Both equal"
+
+        if bt["solved"] and bb["solved"]:
+            if bt["solution_cost"] < bb["solution_cost"]:
+                cost_summary = "Backtracking has lower cost"
+            elif bb["solution_cost"] < bt["solution_cost"]:
+                cost_summary = "Branch and Bound has lower cost"
+            else:
+                cost_summary = (
+                    f"Both equal ({bt['solution_cost']} moves)"
+                )
+        else:
+            cost_summary = "Both algorithms must solve the puzzle"
+
+        bt_optimal = (
+            "Certified" if bt["optimal"]
+            else "Not certified"
+        )
+
+        bb_optimal = (
+            "Certified" if bb["optimal"]
+            else "Not certified"
+        )
+
+        if not (bt["solved"] and bb["solved"]):
+            faster = "Not directly comparable"
+            fewer_nodes = "Not directly comparable"
+        def show_analysis():
+            messagebox.showinfo(
+                "Performance Analysis Summary",
+                f"Faster algorithm: {faster}\n\n"
+                f"Fewer nodes generated: {fewer_nodes}\n\n"
+                f"Solution cost: {cost_summary}\n\n"
+                f"Backtracking optimality: {bt_optimal}\n\n"
+                f"Branch and Bound optimality: {bb_optimal}\n\n"
+                "Analysis based on the current run only.",
+                parent=comparison_window
+            )
+        analysis_button = tk.Button(
+            comparison_window,
+            text="View Performance Analysis",
+            font=("Arial", 12, "bold"),
+            bg="#0891b2",
+            fg="white",
+            padx=15,
+            pady=8,
+            cursor="hand2",
+            command=show_analysis
+        )
+
+        analysis_button.pack(pady=5)
+        close_button = tk.Button(
+            comparison_window,
+            text="Close Comparison",
+            font=("Arial", 12, "bold"),
+            bg="#475569",
+            fg="white",
+            padx=15,
+            pady=8,
+            cursor="hand2",
+            command=comparison_window.destroy
+        )
+
+        close_button.pack(pady=10)
+    compare_button = tk.Button(
+        right_frame,
+        text="Compare Algorithms",
+        font=("Arial", 14, "bold"),
+        bg="#0891b2",
+        fg="white",
+        padx=20,
+        pady=10,
+        cursor="hand2",
+        command=show_comparison
+    )
+
+    compare_button.pack(pady=15)
     root.mainloop()
 
 
